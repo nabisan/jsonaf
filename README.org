@@ -1,0 +1,63 @@
+#+OPTIONS: ^:nil
+
+jsonaf: JSON per RFC 8259. A pull lexer over &str, an owned tree that keeps
+number text and key order, and #[derive(OfJson, JsonOf)] that decodes straight
+from the lexer without building a tree. Numbers convert exactly: integers and
+Fixed<D> from any form, 1.0e3 included; floats correctly rounded. Strings
+without escapes are borrowed from the input. Human printing matches
+JSON.stringify(v, null, n). Parsing, printing and drop of the tree are
+iterative, so nesting depth is bounded only by memory.
+
+Architectures: x86_64, arm64.
+
+#+begin_src rust
+#[derive(OfJson, JsonOf)]
+struct Level(Fixed<1>, Fixed<0>);
+
+#[derive(OfJson, JsonOf)]
+#[json(allow_extra_fields)]
+struct Book<'a> {
+    instrument_name: &'a str,
+    bids: Vec<Level>,
+    #[json(option)]
+    state: Option<String>,
+}
+
+#[derive(OfJson, JsonOf)]
+struct Trade {
+    #[json(string)]
+    price: Fixed<2>,
+    #[json(rename = "isBuyerMaker")]
+    is_buyer_maker: bool,
+}
+
+#[derive(OfJson, JsonOf)]
+#[json(tag = "type")]
+enum Event<'a> {
+    #[json(rename = "trade")]
+    Trade { px: Fixed<2>, qty: i64 },
+    #[json(rename = "status")]
+    Status { text: &'a str },
+}
+
+let b: Book = jsonaf::from_str(r#"{"instrument_name":"BTC-PERPETUAL","bids":[[46474.0,1.0e3]]}"#)?;
+let s = jsonaf::to_string(&b)?;
+#+end_src
+
+Field attributes: rename = "..", default = EXPR, option, string. Tuple fields
+take string. Container attributes: allow_extra_fields, tag = "..". Unknown,
+duplicate and missing fields are errors unless allowed; errors carry line,
+column, offset and the field path, as in "1:22: result.bids[6][1]: more
+decimals than the type holds".
+
+#+begin_src sh
+make check
+make bench
+make golden
+#+end_src
+
+make bench fetches a Deribit option summary into target/ and compares with
+serde_json. make golden regenerates tests/golden from node's JSON.stringify.
+tests/JSONTestSuite is nst/JSONTestSuite test_parsing at 1ef36fa.
+
+MIT, see LICENSE.
